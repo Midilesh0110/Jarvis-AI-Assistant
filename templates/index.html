@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jarvis Mark XIV (Cloud Edition)</title>
+    <style>
+        body { background-color: #0d1117; color: #c9d1d9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .chat-container { width: 100%; max-width: 600px; background-color: #161b22; border-radius: 10px; border: 1px solid #30363d; box-shadow: 0 0 20px rgba(0, 255, 128, 0.1); display: flex; flex-direction: column; height: 80vh; }
+        .header { padding: 20px; text-align: center; border-bottom: 1px solid #30363d; font-size: 1.2rem; color: #00ff80; letter-spacing: 2px; text-transform: uppercase; }
+        .chat-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
+        .message { padding: 10px 15px; border-radius: 8px; max-width: 80%; word-wrap: break-word; line-height: 1.4; }
+        .user-msg { background-color: #238636; color: white; align-self: flex-end; border-bottom-right-radius: 0; }
+        .jarvis-msg { background-color: #21262d; border: 1px solid #30363d; align-self: flex-start; border-bottom-left-radius: 0; }
+        .input-area { display: flex; padding: 20px; border-top: 1px solid #30363d; gap: 10px; }
+        input[type="text"] { flex: 1; padding: 12px; background-color: #0d1117; border: 1px solid #30363d; color: white; border-radius: 5px; outline: none; }
+        input[type="text"]:focus { border-color: #00ff80; }
+        button { padding: 12px 20px; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.2s;}
+        .send-btn { background-color: #238636; }
+        .send-btn:hover { background-color: #2ea043; }
+        .mic-btn { background-color: #1f6feb; }
+        .mic-btn:hover { background-color: #388bfd; }
+    </style>
+</head>
+<body>
+
+    <div class="chat-container">
+        <div class="header">Jarvis Cloud Interface</div>
+        
+        <div class="chat-box" id="chat-box">
+            <div class="message jarvis-msg">System online. Connected to Cloud Node. Type or speak a command.</div>
+        </div>
+
+        <div class="input-area">
+            <button class="mic-btn" id="mic-btn" onclick="startMic()">🎙️ Mic</button>
+            <input type="text" id="user-input" placeholder="Type a command or question..." onkeypress="handleEnter(event)">
+            <button class="send-btn" onclick="sendMessage(document.getElementById('user-input').value.trim())">Send</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CLOUD TEXT-TO-SPEECH (Browser API) ---
+        function speakText(text) {
+            window.speechSynthesis.cancel(); // <--- ADD THIS: Clears the audio queue instantly
+            
+            let cleanText = text.replace(/\[.*?\]/g, '').trim(); 
+            if (cleanText === "") return;
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- 2. COMMAND PARSER ---
+        function processReply(reply) {
+            let displayText = reply;
+
+            if (reply.includes("[OPEN_SITE:")) {
+                const urlMatch = reply.match(/\[OPEN_SITE:\s*(.*?)\]/);
+                if (urlMatch && urlMatch[1]) {
+                    let url = urlMatch[1].trim();
+                    if(!url.startsWith('http')) url = 'https://' + url;
+                    window.open(url, '_blank'); // Opens in a new tab securely
+                    displayText = `Opening ${url} now.`;
+                }
+            } 
+            // Handle requests that belong on the local desktop, not the cloud
+            else if (reply.includes("[OPEN_APP:") || reply.includes("[OPEN_DIR:")) {
+                displayText = "⚠️ Security Protocol: Jarvis is now running on a remote cloud server. I cannot open local files or applications on your physical Windows machine.";
+            }
+
+            return displayText;
+        }
+
+        function handleEnter(event) {
+            if (event.key === "Enter") {
+                sendMessage(document.getElementById("user-input").value.trim());
+            }
+        }
+
+        async function sendMessage(message) {
+            const inputField = document.getElementById("user-input");
+            const chatBox = document.getElementById("chat-box");
+
+            if (message === "") return;
+
+            chatBox.innerHTML += `<div class="message user-msg">${message}</div>`;
+            inputField.value = "";
+            chatBox.scrollTop = chatBox.scrollHeight;
+
+            try {
+                const response = await fetch("/api/chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: message })
+                });
+                const data = await response.json();
+                
+                const finalReply = processReply(data.reply);
+                
+                chatBox.innerHTML += `<div class="message jarvis-msg">${finalReply}</div>`;
+                chatBox.scrollTop = chatBox.scrollHeight;
+                
+                speakText(finalReply); // Speak the final response aloud
+
+            } catch (error) {
+                chatBox.innerHTML += `<div class="message jarvis-msg" style="color: red;">Error connecting to Cloud Brain.</div>`;
+            }
+        }
+
+        // --- 3. CLOUD SPEECH-TO-TEXT (Browser API) ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const recognizer = SpeechRecognition ? new SpeechRecognition() : null;
+
+        async function startMic() {
+            window.speechSynthesis.cancel(); // <--- ADD THIS: Shuts Jarvis up when you hit the mic
+            
+            if (!recognizer) {
+                alert("Your browser does not support voice recognition. Please use Google Chrome or Edge.");
+                return;
+            }
+            // ... (keep the rest of your startMic code exactly the same)
+
+            const micBtn = document.getElementById("mic-btn");
+            micBtn.innerText = "Listening...";
+            micBtn.style.backgroundColor = "#da3633"; 
+
+            recognizer.start();
+
+            recognizer.onresult = function(event) {
+                const userText = event.results[0][0].transcript;
+                sendMessage(userText); 
+            };
+
+            recognizer.onerror = function(event) {
+                console.error("Speech recognition error", event.error);
+                micBtn.innerText = "🎙️ Mic";
+                micBtn.style.backgroundColor = "#1f6feb";
+            };
+            
+            recognizer.onend = function() {
+                micBtn.innerText = "🎙️ Mic";
+                micBtn.style.backgroundColor = "#1f6feb";
+            }
+        }
+    </script>
+</body>
+</html>
